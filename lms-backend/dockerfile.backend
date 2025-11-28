@@ -1,0 +1,35 @@
+# ====== Build stage ======
+FROM maven:3.9.6-eclipse-temurin-21 AS build
+
+WORKDIR /app
+
+# Install git (only needed if you want image to clone; for CI usually copy sources)
+RUN apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/*
+
+# Either: clone (simple) OR copy source (recommended in CI)
+# Clone your LMS backend repo
+RUN git clone https://github.com/2300031925/lms-backend.git .
+
+# Build jar (skip tests for faster image build if you like)
+RUN mvn clean package -DskipTests
+
+# ====== Runtime stage ======
+FROM eclipse-temurin:21-jre-alpine
+
+WORKDIR /app
+
+# Copy the built jar
+COPY --from=build /app/target/*.jar app.jar
+
+# Expose backend port (matches server.port)
+EXPOSE 3001
+
+# Environment variables for DB config (overridden by Kubernetes)
+ENV SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/lms_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC \
+    SPRING_DATASOURCE_USERNAME=root \
+    SPRING_DATASOURCE_PASSWORD=admin \
+    SPRING_JPA_HIBERNATE_DDL_AUTO=update \
+    SERVER_PORT=3001
+
+# Run the app
+ENTRYPOINT ["java","-jar","app.jar"]
